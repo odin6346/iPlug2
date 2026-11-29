@@ -324,6 +324,19 @@ void IPlugAPPHost::PopulatePreferencesDialog(HWND hwndDlg)
   #error NOT IMPLEMENTED
 #endif
 
+void IPlugAPPHost::ShowDriverControlPanel()
+{
+#ifdef OS_WIN
+  if ((mState.mAudioDriverType == kDeviceASIO) && mDAC && mDAC->isStreamRunning())
+    ASIOControlPanel();
+#elif defined OS_MAC
+  if (SWELL_GetOSXVersion() >= 0x1200)
+    system("open \"/System/Applications/Utilities/Audio MIDI Setup.app\"");
+  else
+    system("open \"/Applications/Utilities/Audio MIDI Setup.app\"");
+#endif
+}
+
 WDL_DLGRET IPlugAPPHost::PreferencesDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
   IPlugAPPHost* _this = sInstance.get();

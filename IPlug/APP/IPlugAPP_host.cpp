@@ -564,6 +564,125 @@ bool IPlugAPPHost::TryToChangeAudio()
   return audioStarted;
 }
 
+IPlugAPPHost::AudioDeviceChoices IPlugAPPHost::GetAudioDeviceChoices(const AppState& state) const
+{
+  AudioDeviceChoices choices;
+#if defined OS_WIN
+  choices.driverNames = {"DirectSound", "ASIO"};
+  choices.inputDeviceFollowsOutput = state.mAudioDriverType == kDeviceASIO;
+  choices.hasDriverControlPanel = state.mAudioDriverType == kDeviceASIO;
+#elif defined OS_MAC
+  choices.driverNames = {"CoreAudio"};
+#endif
+
+  for (const auto id : mAudioInputDevs)
+    choices.inputDevices.push_back(GetAudioDeviceName(id));
+  for (const auto id : mAudioOutputDevs)
+    choices.outputDevices.push_back(GetAudioDeviceName(id));
+  for (const auto& size : kBufferSizeOptions)
+    choices.bufferSizes.push_back(static_cast<uint32_t>(atoi(size.c_str())));
+
+  if (!mDAC)
+    return choices;
+
+  const int outputID = GetAudioDeviceIdx(state.mAudioOutDev.Get(), ERoute::kOutput);
+  const int inputID =
+    choices.inputDeviceFollowsOutput ? outputID : GetAudioDeviceIdx(state.mAudioInDev.Get(), ERoute::kInput);
+
+  RtAudio::DeviceInfo inputInfo, outputInfo;
+  try
+  {
+    if (inputID >= 0)
+      inputInfo = mDAC->getDeviceInfo(inputID);
+    if (outputID >= 0)
+      outputInfo = mDAC->getDeviceInfo(outputID);
+  }
+  catch (RtAudioError& e)
+  {
+    e.printMessage();
+  }
+
+  choices.numInputChannels = inputInfo.probed ? inputInfo.inputChannels : 0;
+  choices.numOutputChannels = outputInfo.probed ? outputInfo.outputChannels : 0;
+
+  if (inputInfo.probed && outputInfo.probed)
+  {
+    for (const auto sr : inputInfo.sampleRates)
+    {
+      if (std::find(outputInfo.sampleRates.begin(), outputInfo.sampleRates.end(), sr) != outputInfo.sampleRates.end())
+        choices.sampleRates.push_back(sr);
+    }
+  }
+
+  return choices;
+}
+
+bool IPlugAPPHost::ApplyAudioStateOrRevert(const AppState& previousState)
+{
+  if (TryToChangeAudio())
+  {
+    UpdateINI();
+    return true;
+  }
+
+  DBGMSG("new audio settings failed to start; restoring the previous settings\n");
+  const bool driverChanged = previousState.mAudioDriverType != mState.mAudioDriverType;
+  mState = previousState;
+  if (driverChanged)
+  {
+    TryToChangeAudioDriverType();
+    ProbeAudioIO();
+  }
+  TryToChangeAudio();
+  return false;
+}
+
+bool IPlugAPPHost::SetAudioDriverType(uint32_t driverType)
+{
+  if (driverType == mState.mAudioDriverType)
+    return IsAudioRunning();
+
+  const AppState previousState = mState;
+  mState.mAudioDriverType = driverType;
+
+  if (!TryToChangeAudioDriverType())
+  {
+    mState = previousState;
+    TryToChangeAudioDriverType();
+    ProbeAudioIO();
+    TryToChangeAudio();
+    return false;
+  }
+  ProbeAudioIO();
+
+  if (mAudioInputDevs.size())
+    mState.mAudioInDev.Set(GetAudioDeviceName(mAudioInputDevs[0]).c_str());
+  if (mAudioOutputDevs.size())
+    mState.mAudioOutDev.Set(GetAudioDeviceName(mAudioOutputDevs[0]).c_str());
+  mState.mAudioInChanL = 1;
+  mState.mAudioInChanR = 2;
+  mState.mAudioOutChanL = 1;
+  mState.mAudioOutChanR = 2;
+
+  return ApplyAudioStateOrRevert(previousState);
+}
+
+bool IPlugAPPHost::SetAudioSettings(const AppState& newState)
+{
+  const AppState previousState = mState;
+
+  mState.mAudioInDev.Set(newState.mAudioInDev.Get());
+  mState.mAudioOutDev.Set(newState.mAudioOutDev.Get());
+  mState.mAudioSR = newState.mAudioSR;
+  mState.mBufferSize = newState.mBufferSize;
+  mState.mAudioInChanL = newState.mAudioInChanL;
+  mState.mAudioInChanR = newState.mAudioInChanR;
+  mState.mAudioOutChanL = newState.mAudioOutChanL;
+  mState.mAudioOutChanR = newState.mAudioOutChanR;
+
+  return ApplyAudioStateOrRevert(previousState);
+}
+
 bool IPlugAPPHost::SelectMIDIDevice(ERoute direction, const char* pPortName)
 {
   int port = GetMIDIPortNumber(direction, pPortName);

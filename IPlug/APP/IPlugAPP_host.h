@@ -215,11 +215,55 @@ public:
   static WDL_DLGRET MainDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
 
   IPlugAPP* GetPlug() { return mIPlug.get(); }
+
+#pragma mark - Audio settings API for in-plug-in UIs
+  /** Lets a plug-in's own UI show and change the standalone app's audio settings, instead of the Preferences
+   * dialog. Call these from the UI thread only. Changes take effect immediately and are saved to the .ini file
+   * when the new settings start successfully; if they don't, the previous settings are restored. */
+
+  /** What can be chosen for the current audio driver. Device lists are those of the current driver. */
+  struct AudioDeviceChoices
+  {
+    std::vector<std::string> driverNames;    // index = AppState::mAudioDriverType
+    std::vector<std::string> inputDevices;
+    std::vector<std::string> outputDevices;
+    uint32_t numInputChannels = 0;           // of the input device named in the state passed in
+    uint32_t numOutputChannels = 0;          // of the output device named in the state passed in
+    std::vector<uint32_t> sampleRates;       // supported by both devices
+    std::vector<uint32_t> bufferSizes;
+    bool inputDeviceFollowsOutput = false;   // ASIO: one device is used for both input and output
+    bool hasDriverControlPanel = false;      // ASIO: ShowDriverControlPanel() is available
+  };
+
+  /** The current settings (as last applied, or as loaded from the .ini file) */
+  AppState GetAudioState() const { return mState; }
+
+  /** The choices available for the given settings, e.g. the channels of the devices it names */
+  AudioDeviceChoices GetAudioDeviceChoices(const AppState& state) const;
+
+  /** Switch audio driver (index into AudioDeviceChoices::driverNames). Selects the driver's first devices.
+   * @return true if audio is running with the new driver */
+  bool SetAudioDriverType(uint32_t driverType);
+
+  /** Apply device, channel, sample rate and buffer size settings. The driver type and MIDI settings in
+   * newState are ignored; use SetAudioDriverType() to change driver.
+   * @return true if audio is running with the new settings */
+  bool SetAudioSettings(const AppState& newState);
+
+  /** Open the driver's own control panel (ASIO only) */
+  void ShowDriverControlPanel();
+
+  /** Sample rate and buffer size audio is actually running at (the driver may change the buffer size) */
+  double GetRunningSampleRate() const { return mSampleRate; }
+  uint32_t GetRunningBufferSize() const { return mBufferSize; }
+  bool IsAudioRunning() const { return mDAC && mDAC->isStreamRunning(); }
+
 private:
   int GetAudioDeviceIdx(const char* name, ERoute direction) const;
   bool AudioDeviceSupportsRoute(int idx, ERoute direction) const;
   int GetFallbackAudioDevice(ERoute direction) const;
   int GetFallbackDuplexAudioDevice() const;
+  bool ApplyAudioStateOrRevert(const AppState& previousState);
 
   std::unique_ptr<IPlugAPP> mIPlug = nullptr;
   std::unique_ptr<RtAudio> mDAC = nullptr;
