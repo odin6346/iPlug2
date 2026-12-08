@@ -1045,6 +1045,15 @@ public:
    * @param needsPlatformResize This should be true for a "manual" resize from the plug-in UI and false
    * if being called from IEditorDelegate::OnParentWindowResize(), in order to avoid feedback */
   void Resize(int w, int h, float scale, bool needsPlatformResize = true);
+
+  /** Like Resize(), but keeps the control(s) that currently have the mouse captured, so a control can resize the
+   * UI while the user drags it (e.g. a panel's resize handle). The captured controls must not be removed. */
+  void ResizeKeepingMouseCapture(int w, int h, float scale)
+  {
+    const auto captured = mCapturedMap;
+    Resize(w, h, scale);
+    mCapturedMap = captured;
+  }
   
   /** Enables strict drawing mode. \todo explain strict drawing
    * @param strict Set /c true to enable strict drawing mode */
